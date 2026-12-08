@@ -37,6 +37,47 @@ local function new_shell(command, display_name)
   }
 end
 
+-- Right hand keys mapped to terminal ids 1..8, the same index shown by TermSelect
+local slot_keys = { 'j', 'k', 'l', ';', 'u', 'i', 'o', 'p' }
+
+local function switch_to_terminal(id)
+  local toggleterm_terminal = require 'toggleterm.terminal'
+  local term = toggleterm_terminal.get(id, true)
+  if term == nil then
+    vim.notify('No terminal on slot ' .. slot_keys[id], vim.log.levels.INFO)
+    return
+  end
+
+  if term:is_focused() and term:is_float() then
+    term:close()
+    return
+  end
+
+  for _, other in ipairs(toggleterm_terminal.get_all(true)) do
+    if other.id ~= id and other:is_open() then
+      other:close()
+    end
+  end
+
+  if term:is_open() then
+    term:close()
+  end
+  term:open(nil, 'float')
+  last_opened = term
+end
+
+local function refresh_slot_keymaps()
+  local toggleterm_terminal = require 'toggleterm.terminal'
+  for id, key in ipairs(slot_keys) do
+    local term = toggleterm_terminal.get(id, true)
+    -- Empty slots stay mapped, so the key never falls through to a motion, but hidden from which-key
+    local desc = term and (id .. ': ' .. term:_display_name()) or 'which_key_ignore'
+    vim.keymap.set('n', '<leader>\\' .. key, function()
+      switch_to_terminal(id)
+    end, { desc = desc })
+  end
+end
+
 local main_shell = nil
 
 local function get_main_shell()
@@ -74,6 +115,14 @@ return {
 
     -- Preload main shell terminal
     get_main_shell():spawn()
+    refresh_slot_keymaps()
+
+    -- Scheduled: toggleterm drops the terminal from its list in its own TermClose handler
+    vim.api.nvim_create_autocmd({ 'TermOpen', 'TermClose' }, {
+      callback = function()
+        vim.schedule(refresh_slot_keymaps)
+      end,
+    })
 
     vim.api.nvim_create_autocmd('FileType', {
       pattern = 'toggleterm',
