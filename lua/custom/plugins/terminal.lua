@@ -78,6 +78,61 @@ local function refresh_slot_keymaps()
   end
 end
 
+local function apply_terminal_name(term, name)
+  term.display_name = name
+  -- The float title is only built on open, so update it in place for an open float
+  if term:is_float() and term.window and vim.api.nvim_win_is_valid(term.window) then
+    vim.api.nvim_win_set_config(term.window, { title = name })
+  end
+  refresh_slot_keymaps()
+end
+
+local function prompt_terminal_name(term)
+  vim.ui.input({ prompt = 'Rename terminal ' .. term.id .. ': ', default = term:_display_name() }, function(name)
+    if name == nil then
+      return
+    end
+    name = vim.trim(name)
+    if name == '' then
+      vim.notify('Empty name. Terminal not renamed.', vim.log.levels.WARN)
+      return
+    end
+    apply_terminal_name(term, name)
+  end)
+end
+
+-- Renames the focused terminal; outside a terminal, picks one from the open terminals
+local function rename_terminal()
+  local toggleterm_terminal = require 'toggleterm.terminal'
+  local focused_id = toggleterm_terminal.get_focused_id()
+  local focused = focused_id and toggleterm_terminal.get(focused_id, true)
+  if focused then
+    prompt_terminal_name(focused)
+    return
+  end
+
+  local terms = toggleterm_terminal.get_all(true)
+  if #terms == 0 then
+    vim.notify('No terminals to rename', vim.log.levels.INFO)
+    return
+  end
+  if #terms == 1 then
+    prompt_terminal_name(terms[1])
+    return
+  end
+
+  vim.ui.select(terms, {
+    prompt = 'Rename terminal',
+    format_item = function(term)
+      return term.id .. ': ' .. term:_display_name()
+    end,
+  }, function(term)
+    if term then
+      prompt_terminal_name(term)
+    end
+  end)
+end
+
 local main_shell = nil
 
 local function get_main_shell()
@@ -161,8 +216,9 @@ return {
       end,
     })
 
-    -- TODO: Personalize picker shortcuts (delete, rename?, open as float/vert/horiz)
+    -- TODO: Personalize picker shortcuts (delete, open as float/vert/horiz)
     vim.keymap.set('n', '<leader>\\s', '<cmd>TermSelect<cr>', { desc = '[S]elect Terminal Session' })
+    vim.keymap.set('n', '<leader>\\r', rename_terminal, { desc = '[R]ename Terminal' })
     vim.keymap.set('n', '<leader>\\t', function()
       if last_opened ~= nil then
         last_opened:toggle()
